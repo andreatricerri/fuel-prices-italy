@@ -1,24 +1,44 @@
-# Fuel prices in Italy
+# Fuel prices in Italy – MIMIT open data (Python, PostgreSQL, Tableau)
 
-**Status: in progress. Code and dashboard are due in January 2027.**
+**Status: in progress, due January 2027.** The pipeline and the queries are written. The results and the Tableau dashboard come next, so there are no findings here yet.
 
-How much do fuel prices change across Italy, and what makes a station expensive?
+**Question:** how much do fuel prices change across Italy, and what makes a station expensive?
 
-## Plan
+## Data
 
-1. Download the daily fuel prices and the list of stations published as open data by the Italian Ministry of Enterprises (MIMIT).
-2. Load them into PostgreSQL with Python.
-3. Clean and model the data in SQL: duplicates, addresses, outlier prices, star schema.
-4. Compare regions, motorway and city stations, self-service and full service.
-5. Publish an interactive Tableau dashboard.
+[Fuel prices and list of stations](https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti), published as open data by the Italian Ministry of Enterprises (MIMIT, licence IODL 2.0). Station managers must report their prices, and the Ministry publishes the ones in force at 8 a.m. every day.
+
+`get_data.py` downloads the quarterly archives with the Python standard library and keeps one day a week. The data files are not in this repository: run the script to recreate them.
 
 ## Tools
 
-Python, PostgreSQL, SQL, Tableau
+Python (download and first cleaning), PostgreSQL, Tableau Public.
 
-## Other projects
+## How to run
 
-- [Payments and fraud in Europe](https://github.com/andreatricerri/payments-fraud-europe-ecb)
-- [Payment fraud analysis](https://github.com/andreatricerri/paysim-fraud-analysis)
-- [E-commerce performance](https://github.com/andreatricerri/ecommerce-thelook-bigquery)
-- [Facial emotion recognition](https://github.com/andreatricerri/Emotion-Recognition)
+```bash
+python3 get_data.py                                  # about 400 MB of archives -> two CSVs
+createdb fuel_prices
+psql -d fuel_prices -f sql/01_create_and_load.sql    # star schema and cleaning
+psql -d fuel_prices -f sql/02_data_checks.sql        # what was loaded and what was removed
+psql -d fuel_prices -f sql/03_analysis.sql           # the 6 business questions
+mkdir -p data/tableau
+psql -d fuel_prices -f sql/04_tableau_export.sql     # CSVs for the dashboard
+```
+
+## Questions
+
+1. How did prices move, week by week?
+2. Which regions are most expensive, leaving motorways out?
+3. How much more does a tank cost on the motorway?
+4. What does full service cost at the same station, on the same day?
+5. Are unbranded stations cheaper than the brands around them?
+6. How much can a driver save by choosing the station?
+
+## Cleaning rules
+
+- Only petrol, diesel, LPG and methane: premium fuels have a different name for each brand.
+- If a station reports the same price twice, the latest report wins.
+- Prices reported more than 30 days earlier are dropped as stale.
+- Prices more than 40% away from the day's median are dropped as typing errors.
+- Coordinates are optional in the source: they are kept only if they fall inside Italy.
