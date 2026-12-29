@@ -64,7 +64,8 @@ WITH typed AS (
     SELECT station_id::INT                                           AS station_id,
            COALESCE(NULLIF(TRIM(brand), ''), 'Unknown')              AS brand,
            CASE WHEN road_type ILIKE 'autostrad%' THEN 'Motorway' ELSE 'Road' END AS road_type,
-           TRIM(name)                                                AS name,
+           TRIM(REGEXP_REPLACE(name, '\s+', ' ', 'g'))               AS name,
+           INITCAP(TRIM(REGEXP_REPLACE(address, '\s+', ' ', 'g')))   AS address,
            INITCAP(TRIM(municipality))                               AS municipality,
            UPPER(TRIM(province))                                     AS province,
            CASE WHEN latitude  ~ '^\d+(\.\d+)?$' THEN latitude::NUMERIC  END AS lat,
@@ -73,7 +74,9 @@ WITH typed AS (
     WHERE station_id ~ '^\d+$'
 )
 SELECT station_id, brand, brand ILIKE 'pompe bianche%' AS is_unbranded,
-       road_type, name, municipality, province,
+       -- Livigno is a duty-free area: its prices carry no excise duty
+       municipality = 'Livigno' AS is_duty_free,
+       road_type, name, address, municipality, province,
        CASE WHEN lat BETWEEN 35 AND 47.5 AND lon BETWEEN 6 AND 19 THEN lat END AS latitude,
        CASE WHEN lat BETWEEN 35 AND 47.5 AND lon BETWEEN 6 AND 19 THEN lon END AS longitude
 FROM typed;
@@ -125,7 +128,8 @@ ANALYZE;
 
 -- One readable view for the analysis
 CREATE VIEW prices AS
-SELECT f.*, s.brand, s.is_unbranded, s.road_type, s.name, s.municipality, s.province,
+SELECT f.*, s.brand, s.is_unbranded, s.is_duty_free, s.road_type, s.name, s.address,
+       s.municipality, s.province,
        s.latitude, s.longitude, r.region, r.area
 FROM fact_price f
 JOIN dim_station s USING (station_id)
