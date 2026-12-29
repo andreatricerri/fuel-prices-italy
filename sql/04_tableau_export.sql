@@ -39,7 +39,7 @@ GROUP BY 1, 2, 3, 4, 5;
 CREATE VIEW v_stations AS
 SELECT station_id,
        CASE brand WHEN 'Pompe Bianche' THEN 'Unbranded' ELSE INITCAP(brand) END AS brand,
-       address || ', ' || municipality AS address,
+       municipality || ', ' || REGEXP_REPLACE(address, '\s*\d{5}(, .*)?$', '') AS address,
        province, region, road_type, latitude, longitude, fuel, price,
        ROUND(100 * (price - AVG(price) OVER (PARTITION BY province, fuel)), 1) AS cents_vs_province
 FROM prices

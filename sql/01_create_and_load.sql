@@ -83,12 +83,15 @@ FROM typed;
 ALTER TABLE dim_station ADD PRIMARY KEY (station_id);
 
 -- ---------------------------------------------------------------------
--- Prices. Four cleaning rules:
+-- Prices. Five cleaning rules:
 --   1. only the four standard fuels (premium fuels have brand names)
 --   2. duplicates: the last price reported wins
 --   3. stale prices: reported more than 30 days earlier are dropped
 --   4. outliers: more than 40% away from the day's median for that fuel
 --      and service are typing errors (0.001, 9.999, a missing digit)
+--   5. frozen prices: petrol and diesel that stay identical for more than
+--      8 weeks are dropped from then on. Some systems keep sending an old
+--      price every few days, so rule 3 does not catch them.
 -- ---------------------------------------------------------------------
 CREATE TABLE fact_price AS
 WITH typed AS (
@@ -117,11 +120,23 @@ WITH typed AS (
            PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY price) AS median_price
     FROM fresh
     GROUP BY price_date, fuel, is_self
+), plausible AS (
+    SELECT f.price_date, f.station_id, f.fuel, f.is_self, f.price,
+           (f.price IS DISTINCT FROM LAG(f.price) OVER w)::INT AS is_new_price
+    FROM fresh f
+    JOIN medians m USING (price_date, fuel, is_self)
+    WHERE f.price BETWEEN 0.6 * m.median_price AND 1.4 * m.median_price
+    WINDOW w AS (PARTITION BY f.station_id, f.fuel, f.is_self ORDER BY f.price_date)
+), runs AS (          -- gaps and islands: each run is a period with one price
+    SELECT *, SUM(is_new_price) OVER (PARTITION BY station_id, fuel, is_self ORDER BY price_date) AS run_id
+    FROM plausible
+), aged AS (
+    SELECT *, price_date - MIN(price_date) OVER (PARTITION BY station_id, fuel, is_self, run_id) AS days_unchanged
+    FROM runs
 )
-SELECT f.price_date, f.station_id, f.fuel, f.is_self, f.price
-FROM fresh f
-JOIN medians m USING (price_date, fuel, is_self)
-WHERE f.price BETWEEN 0.6 * m.median_price AND 1.4 * m.median_price;
+SELECT price_date, station_id, fuel, is_self, price
+FROM aged
+WHERE fuel IN ('LPG', 'Methane') OR days_unchanged <= 56;
 
 ALTER TABLE fact_price ADD PRIMARY KEY (price_date, station_id, fuel, is_self);
 ANALYZE;
